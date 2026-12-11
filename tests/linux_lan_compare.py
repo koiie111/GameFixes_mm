@@ -20,7 +20,7 @@ def send(name, *commands):
            commands="\n".join(commands) + "\n")
 
 
-def sample(name, quota, warmup, duration):
+def sample(name, quota, warmup, duration, sourcetv=False):
     send(name, "sv_hibernate_when_empty 0", "bot_join_after_player 0",
          "bot_quota_mode normal", f"bot_quota {quota}", "mp_warmuptime 7200", "mp_restartgame 1")
     time.sleep(warmup)
@@ -28,8 +28,11 @@ def sample(name, quota, warmup, duration):
     time.sleep(1)
     output = docker("logs", "--tail", "150", name)
     players = re.findall(r"players\s*:\s*\d+ humans, (\d+) bots", output)
-    if not players or int(players[-1]) != quota:
-        raise RuntimeError(f"expected {quota} bots, status reported {players[-1:]}")
+    reported = int(players[-1]) if players else -1
+    # CS2 can include its SourceTV client in the bot count.
+    expected = {quota, quota + 1} if sourcetv else {quota}
+    if reported not in expected:
+        raise RuntimeError(f"expected bots {sorted(expected)}, status reported {reported}")
     data = docker("exec", name, "bash", "-c",
                   'for ((i=0;i<=$1;i++)); do read -r cpu _ </proc/1/task/1/schedstat; '
                   'read -r up _ </proc/uptime; printf "%s %s\\n" "$cpu" "$up"; '
@@ -50,11 +53,12 @@ def main():
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--warmup", type=int, default=60)
     parser.add_argument("--duration", type=int, default=180)
+    parser.add_argument("--sourcetv", action="store_true")
     parser.add_argument("--results", type=Path, required=True)
     args = parser.parse_args()
     for repeat in range(args.repeat):
         for quota in args.quotas:
-            result = sample(args.container, quota, args.warmup, args.duration)
+            result = sample(args.container, quota, args.warmup, args.duration, args.sourcetv)
             result.update(variant=args.variant, repeat=repeat + 1)
             line = json.dumps(result)
             with args.results.open("a", encoding="utf-8") as file:
