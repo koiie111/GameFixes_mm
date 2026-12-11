@@ -29,6 +29,7 @@
 #include "vprof.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <dynlibutils/module.hpp>
 
 #include <engine2/isource2server.h>
 #include <engine2/ivengineserver2.h>
@@ -52,21 +53,40 @@ namespace
 
 bool CSvCheatsFix::Load(const FixModules& modules, char* error, size_t maxlen)
 {
-    m_noclip = g_pCVar->FindConCommand("noclip");
-    if (!m_cheats.IsValidRef() || !m_noclip.IsValidRef())
+    const auto noclip = g_pCVar->FindConCommand("noclip");
+    if (!m_cheats.IsValidRef() || !noclip.IsValidRef())
     {
         std::snprintf(error, maxlen, "sv_cheats or noclip unavailable");
         return false;
     }
 
-    m_dispatch = new std::remove_pointer_t<decltype(m_dispatch)>(
-        &ICvar::DispatchConCommand, this, &CSvCheatsFix::BeforeCommand, &CSvCheatsFix::AfterCommand);
-    m_dispatch->Add(g_pCVar);
-    if (!m_dispatch->IsActive())
+    // Hook the game callback itself. ICvar::DispatchConCommand also runs
+    // "meta unload", which would try to remove its own in-flight detour.
+    auto* cvar = static_cast<CCvar*>(g_pCVar);
+    const auto index = noclip.GetAccessIndex();
+    const auto callbackIndex = noclip.GetCallbackIndex();
+    if (!cvar->m_ConCommandList.IsValidIndex(index) ||
+        &cvar->m_ConCommandList[index] != noclip.GetRawData() ||
+        !cvar->m_CallbackInfoList.IsValidIndex(callbackIndex))
     {
-        std::snprintf(error, maxlen, "could not hook DispatchConCommand");
+        std::snprintf(error, maxlen, "could not resolve noclip's engine callback");
         return false;
     }
+    const auto& callback = cvar->m_CallbackInfoList[callbackIndex].m_CB;
+    if (!callback.IsValid() || callback.m_bIsInterface || callback.m_bIsVoidCallback ||
+        callback.m_bIsContextLess)
+    {
+        std::snprintf(error, maxlen, "unsupported noclip callback kind");
+        return false;
+    }
+    DynLibUtils::CModule owner{DynLibUtils::CMemory(reinterpret_cast<void*>(callback.m_fnCommandCallback))};
+    if (!owner || owner.GetPtr() != modules.server.GetPtr())
+    {
+        std::snprintf(error, maxlen, "noclip callback is outside the game server module");
+        return false;
+    }
+    m_noclipCallback = new std::remove_pointer_t<decltype(m_noclipCallback)>(
+        callback.m_fnCommandCallback, this, &CSvCheatsFix::BeforeCommand, &CSvCheatsFix::AfterCommand);
 
     s_pInstance = this;
     g_pCVar->InstallGlobalChangeCallback(&CSvCheatsFix::OnConVarChanged);
@@ -81,29 +101,24 @@ void CSvCheatsFix::Unload()
     m_bCallbackInstalled = false;
     s_pInstance = nullptr;
 
-    if (m_dispatch)
-        m_dispatch->Remove(g_pCVar);
-    delete m_dispatch;
-    m_dispatch = nullptr;
+    delete m_noclipCallback;
+    m_noclipCallback = nullptr;
     m_pending.clear();
     m_tracked.clear();
 }
 
-KHook::Return<void> CSvCheatsFix::BeforeCommand(ICvar*, ConCommandRef cmd, const CCommandContext& ctx, const CCommand&)
+KHook::Return<void> CSvCheatsFix::BeforeCommand(const CCommandContext& ctx, const CCommand&)
 {
-    if (cmd.GetAccessIndex() == m_noclip.GetAccessIndex())
-    {
-        const auto slot = ctx.GetPlayerSlot();
-        auto* pawn = m_cheats.GetBool() ? PawnInSlot(slot) : nullptr;
-        m_pending.push_back({pawn ? pawn->GetRefEHandle() : CEntityHandle(), slot,
-                             pawn ? pawn->m_MoveType() : MOVETYPE_NONE});
-    }
+    const auto slot = ctx.GetPlayerSlot();
+    auto* pawn = m_cheats.GetBool() ? PawnInSlot(slot) : nullptr;
+    m_pending.push_back({pawn ? pawn->GetRefEHandle() : CEntityHandle(), slot,
+                         pawn ? pawn->m_MoveType() : MOVETYPE_NONE});
     return { KHook::Action::Ignore };
 }
 
-KHook::Return<void> CSvCheatsFix::AfterCommand(ICvar*, ConCommandRef cmd, const CCommandContext&, const CCommand&)
+KHook::Return<void> CSvCheatsFix::AfterCommand(const CCommandContext&, const CCommand&)
 {
-    if (cmd.GetAccessIndex() == m_noclip.GetAccessIndex() && !m_pending.empty())
+    if (!m_pending.empty())
     {
         const auto before = m_pending.back();
         m_pending.pop_back();

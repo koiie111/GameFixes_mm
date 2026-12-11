@@ -57,10 +57,9 @@ private:
         MoveType_t moveType{};
     };
     void RememberNoclip(const NoclipState& before);
-    KHook::Return<void> BeforeCommand(ICvar*, ConCommandRef, const CCommandContext&, const CCommand&);
-    KHook::Return<void> AfterCommand(ICvar*, ConCommandRef, const CCommandContext&, const CCommand&);
-    KHook::Virtual<ICvar, void, ConCommandRef, const CCommandContext&, const CCommand&>* m_dispatch = nullptr;
-    ConCommandRef m_noclip;
+    KHook::Return<void> BeforeCommand(const CCommandContext&, const CCommand&);
+    KHook::Return<void> AfterCommand(const CCommandContext&, const CCommand&);
+    KHook::Function<void, const CCommandContext&, const CCommand&>* m_noclipCallback = nullptr;
     ConVarRefAbstract m_cheats{"sv_cheats"};
     std::vector<NoclipState> m_pending;
     std::vector<NoclipState> m_tracked;
