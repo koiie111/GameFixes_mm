@@ -32,8 +32,7 @@ if (NOT S2SDK_MANIFESTS_DIR OR NOT EXISTS "${S2SDK_MANIFESTS_DIR}/s2sdk-manifest
     include(FetchContent)
     FetchContent_Declare(s2sdk_manifests
             GIT_REPOSITORY https://github.com/Source2Mod/s2sdk-manifests.git
-            GIT_TAG master
-            GIT_SHALLOW TRUE
+            GIT_TAG deab68e08b398b8b70104560fc8761005c4b8754
     )
     FetchContent_MakeAvailable(s2sdk_manifests)
     set(S2SDK_MANIFESTS_DIR "${s2sdk_manifests_SOURCE_DIR}")
