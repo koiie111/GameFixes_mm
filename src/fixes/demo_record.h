@@ -23,11 +23,8 @@
  * Project: GameFixes_mm
  */
 
-// With tv_enable 1 the GOTV client is never let go: its
-// CServerSideClient::Disconnect is superseded and the session's maxplayers is
-// raised by one at StartupServer (Pre, so the config is still editable), so
-// the slot is its own and the demo keeps recording across match restarts on
-// the same map.
+// Request an extra session slot for GOTV and suppress kicks while a human
+// is connected. Shutdown and other disconnect reasons must go through.
 #pragma once
 
 #include "fix.h"

@@ -448,13 +448,20 @@ KHook::Return<void> CRampbugFix::CCSPlayer_MovementServices_TryPlayerMove(CCSPla
         {
             TracePlayerBBox(start, end, bounds, &filter, pm);
 
-            const bool validTrace = IsValidMovementTrace(pm, bounds, &filter);
-            if (validTrace && pm.m_flFraction == 1.0f)
-                break;  // nothing in the way
+            const bool hasPlane = state.vecLastValidPlane.Length() > FLT_EPSILON;
+            const bool fullMove = pm.m_flFraction == 1.0f;
+            // A first, unobstructed move with no plane to recover or record
+            // ends this walk regardless of the two validation traces.
+            if (fullMove && bumpCount == 0 && !hasPlane && pm.m_vHitNormal == vec3_origin)
+                break;
 
-            if (state.vecLastValidPlane.Length() > FLT_EPSILON
-                && (!validTrace || pm.m_vHitNormal.Dot(state.vecLastValidPlane) < RAMP_BUG_THRESHOLD
-                    || (potentiallyStuck && pm.m_flFraction == 0.0f)))
+            // Only validate when it can change the decision. A full move
+            // must still pass validation before we skip a possible recovery.
+            if (fullMove && IsValidMovementTrace(pm, bounds, &filter))
+                break;
+
+            if (hasPlane && (fullMove || pm.m_vHitNormal.Dot(state.vecLastValidPlane) < RAMP_BUG_THRESHOLD
+                || (potentiallyStuck && pm.m_flFraction == 0.0f) || !IsValidMovementTrace(pm, bounds, &filter)))
             {
                 // A plane that would change the velocity a lot: make sure it is a real one.
                 Vector offsetDirection;
@@ -489,7 +496,11 @@ KHook::Return<void> CRampbugFix::CCSPlayer_MovementServices_TryPlayerMove(CCSPla
                             {
                                 TracePlayerBBox(start + offsetDirection * RAMP_PIERCE_DISTANCE * ratio, end + offsetDirection * RAMP_PIERCE_DISTANCE * ratio, bounds, &filter, pierce);
                                 if (!IsValidMovementTrace(pierce, bounds, &filter))
+                                {
+                                    // pierce no longer describes the previous ratio's plane.
+                                    hitNewPlane = false;
                                     continue;
+                                }
 
                                 // Until a similar plane is hit.
                                 validPlane = pierce.m_flFraction < 1.0f && pierce.m_flFraction > 0.1f && pierce.m_vHitNormal.Dot(state.vecLastValidPlane) >= RAMP_BUG_THRESHOLD;

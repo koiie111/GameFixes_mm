@@ -78,14 +78,14 @@ bool CDemoRecordFix::IsTvEnabled() const
 
 void CDemoRecordFix::OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName)
 {
-    if (m_blockedKicks)
+    if (m_blockedKicks > 1)
         Log("blocked %u GOTV kicks on the last map", m_blockedKicks);
     m_blockedKicks = 0;
     if (!IsTvEnabled() || config.max_clients() >= ABSOLUTE_PLAYER_LIMIT)
         return;
 
-    // The engine reads max_clients after this Pre hook, so the GOTV slot comes on top of the configured player count instead of eating one.
-    Log("GOTV is enabled, expanding the session's maxplayers (%u -> %u)", config.max_clients(), config.max_clients() + 1);
+    // Request an additional slot. The engine can still enforce its launch cap.
+    Log("GOTV is enabled, requesting session maxplayers (%u -> %u)", config.max_clients(), config.max_clients() + 1);
     const_cast<GameSessionConfiguration_t&>(config).set_max_clients(config.max_clients() + 1);
 }
 
@@ -95,7 +95,8 @@ KHook::Return<void> CDemoRecordFix::CServerSideClient_Disconnect(CServerSideClie
 
     if (pThis && pThis->m_bIsHLTV && reason == NETWORK_DISCONNECT_KICKED && IsTvEnabled() && HasHumanPlayer())
     {
-        Log("GOTV is enabled, blocking the GOTV client's disconnect");
+        if (++m_blockedKicks == 1)
+            Log("blocked a GOTV kick while players are connected; counting further kicks this map");
         return { KHook::Action::Supersede };
     }
 
