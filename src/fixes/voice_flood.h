@@ -33,7 +33,7 @@
 
 #include "fix.h"
 #include "plugin.h"
-#include "sdk/game/shared/netmessages.h"
+#include <netmessages.pb.h>
 #include "utils.hpp"
 
 #include <const.h>
@@ -44,6 +44,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <map>
 
 class CVoiceFloodFix final : public CFix
 {
@@ -52,9 +53,11 @@ public:
 
     const char* GetName() const override { return "voice_flood"; }
 
+    void ReadConfig(KeyValues* config) override;
     bool Load(const FixModules& modules, char* error, size_t maxlen) override;
     void Unload() override;
 
+    bool NeedsStartupServer() const override { return true; }
     void OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName) override;
 
 public: // Hooks
@@ -78,6 +81,9 @@ private:
     struct Budget
     {
         std::deque<Work> recent;
+        std::multimap<uint64_t, Clock::time_point> queue;
+        uint64_t owner = 0;
+        CPlayerUserId userId{-1};
         size_t cost = 0;
         uint32_t packets = 0;
     };
@@ -88,6 +94,7 @@ private:
     // stand-in object, see AsHookTarget().
     DynLibUtils::VirtualTable m_VTable;
 
+    int m_queueLimit = 1000;
     Budget m_Budgets[ABSOLUTE_PLAYER_LIMIT];
     uint64_t m_nDropped = 0;
     bool m_bLoggedFirstDrop = false;

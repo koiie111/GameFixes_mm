@@ -30,6 +30,7 @@
 #pragma once
 
 #include "fix.h"
+#include <entity2/variant.h>
 #include "plugin.h"
 
 class CBaseFilter;

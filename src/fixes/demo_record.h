@@ -23,11 +23,8 @@
  * Project: GameFixes_mm
  */
 
-// With tv_enable 1 the GOTV client is never let go: its
-// CServerSideClient::Disconnect is superseded and the session's maxplayers is
-// raised by one at StartupServer (Pre, so the config is still editable), so
-// the slot is its own and the demo keeps recording across match restarts on
-// the same map.
+// Request an extra session slot for GOTV and suppress kicks while a human
+// is connected. Shutdown and other disconnect reasons must go through.
 #pragma once
 
 #include "fix.h"
@@ -38,7 +35,6 @@
 #include <engine2/serversideclientbase.h>
 #include <tier0/convar.h>
 
-#include <memory>
 
 class CDemoRecordFix final : public CFix
 {
@@ -50,6 +46,7 @@ public:
     bool Load(const FixModules& modules, char* error, size_t maxlen) override;
     void Unload() override;
 
+    bool NeedsStartupServer() const override { return true; }
     void OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName) override;
 
 public: // Hooks
@@ -59,12 +56,11 @@ public: // Hooks
 
 private:
     bool IsTvEnabled() const;
+    bool HasHumanPlayer() const;
+    unsigned m_blockedKicks = 0;
 
     // CServerSideClient's vtable (from libengine2); doubles as the hook's
     // stand-in object, see AsHookTarget().
     DynLibUtils::VirtualTable m_VTable;
 
-    // tv_enable; both the disconnect block and the extra slot are no-ops
-    // while it's off.
-    std::unique_ptr<CConVarRef<bool>> m_tvEnable;
 };

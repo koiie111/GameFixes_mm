@@ -30,7 +30,6 @@
 
 class KeyValues;
 class GameSessionConfiguration_t;
-class IGameEventManager2;
 
 namespace DynLibUtils { class CModule; }
 
@@ -39,6 +38,7 @@ struct FixModules
 {
     DynLibUtils::CModule& server;
     DynLibUtils::CModule& engine;
+    DynLibUtils::CModule& networksystem;
 };
 
 class CFix
@@ -64,13 +64,14 @@ public:
 
     // Forwarded from the plugin's own engine hooks (one shared hook each).
     // StartupServer is Pre, so config is still editable.
+    virtual bool NeedsGameFrame() const { return false; }
+    virtual bool NeedsStartupServer() const { return false; }
     virtual void OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName) {}
     virtual void OnGameFrame(bool simulating) {}
 
     // Once, when the game's event manager shows up (its first
     // LoadEventsFromFile, so the game's own events are registered by then) --
     // the place to AddListener().
-    virtual void OnGameEventManagerReady(IGameEventManager2* pManager) {}
 
 protected:
     // "<name>: <message>" through metamod's logger.

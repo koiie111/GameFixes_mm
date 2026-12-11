@@ -12,8 +12,10 @@ RUN wget -O - https://apt.llvm.org/llvm-snapshot.gpg.key | apt-key add -
 RUN apt update && apt install -y clang-18 lld-18 libc++-18-dev libc++abi-18-dev
 RUN ln -sf /usr/bin/clang-18 /usr/bin/clang
 RUN ln -sf /usr/bin/clang++-18 /usr/bin/clang++
-RUN git clone https://github.com/SlynxCZ/ambuild
-RUN cd ambuild && python setup.py install && cd ..
+COPY scripts/sdk-revisions.env ./sdk-revisions.env
+RUN . ./sdk-revisions.env && git init -q ambuild && cd ambuild \
+    && git fetch --depth 1 https://github.com/SlynxCZ/ambuild "$AMBUILD_REV" \
+    && git checkout --detach FETCH_HEAD && python setup.py install
 
 RUN apt update && apt install -y \
     build-essential \

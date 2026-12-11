@@ -34,6 +34,7 @@
 #pragma once
 
 #include "fix.h"
+#include <entityhandle.h>
 #include "sdk/schema/classes/CCSGameRules.h"
 
 class CTeamLimitFix final : public CFix
@@ -44,12 +45,14 @@ public:
     bool Load(const FixModules& modules, char* error, size_t maxlen) override;
     void Unload() override;
 
+    bool NeedsStartupServer() const override { return true; }
     void OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName) override;
+    bool NeedsGameFrame() const override { return true; }
     void OnGameFrame(bool simulating) override;
 
 private:
     CCSGameRules* GetGameRules();
 
     // cs_gamerules' rules object, looked up once per map.
-    CCSGameRules* m_pGameRules = nullptr;
+    CEntityHandle m_rulesProxy;
 };

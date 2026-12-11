@@ -27,6 +27,9 @@
 // vprof_generate_report / vprof_generate_report_budget).
 #pragma once
 
+#ifdef GAMEFIXES_NO_VPROF
+#define GF_VPROF(name) ((void)0)
+#else
 #include "tier0/vprof.h"
 
 // Budget group every scope of the plugin is filed under: one "GameFixes" line
@@ -43,3 +46,5 @@
 // VPROF_LEVEL 0 compiles out. While vprof is off, or off the main thread,
 // tier0 returns right at the top of the enter call.
 #define GF_VPROF(name) VPROF_BUDGET(name, GF_VPROF_BUDGETGROUP)
+
+#endif
