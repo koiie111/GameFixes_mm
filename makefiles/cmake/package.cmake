@@ -13,10 +13,10 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/addons/${PROJECT_NAME}/bin/${PLUGIN_BIN_DIR}"
 )
 
-# Copy the config next to the binary and the generated VDF.
-# so ${CMAKE_BINARY_DIR}/addons is a complete, drop-in install tree.
-add_custom_command(
-    TARGET ${PROJECT_NAME} PRE_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-    ${CMAKE_SOURCE_DIR}/configs ${CMAKE_BINARY_DIR}
+# Stage only the tracked config. A VDF left behind by an older build in
+# the source tree must not overwrite the platform-specific build output.
+configure_file(
+    "${PROJECT_SOURCE_DIR}/configs/addons/game_fixes/game_fixes.ini"
+    "${CMAKE_BINARY_DIR}/addons/game_fixes/game_fixes.ini"
+    COPYONLY
 )
