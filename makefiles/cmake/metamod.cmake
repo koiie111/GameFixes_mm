@@ -10,5 +10,5 @@ endif()
 
 configure_file(
     ${CMAKE_CURRENT_LIST_DIR}/../metamod/game_fixes.vdf.in
-    ${PROJECT_SOURCE_DIR}/configs/addons/metamod/game_fixes.vdf
+    ${CMAKE_BINARY_DIR}/addons/metamod/game_fixes.vdf
 )
