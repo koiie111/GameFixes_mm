@@ -31,6 +31,9 @@
 #pragma once
 
 #include "fix.h"
+#include <array>
+#include <const.h>
+#include <entityhandle.h>
 #include "plugin.h"
 #include "utils.hpp"
 
@@ -47,6 +50,7 @@ public:
     bool Load(const FixModules& modules, char* error, size_t maxlen) override;
     void Unload() override;
 
+    bool NeedsStartupServer() const override { return true; }
     void OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName) override;
 
 public: // Hooks
@@ -58,8 +62,8 @@ public: // Hooks
 
 private:
     // Which slot a movement service belongs to; -1 for anything that is not a player.
-    static int GetSlot(CCSPlayer_MovementServices* pServices);
+    static int GetSlot(CCSPlayer_MovementServices* pServices, CEntityHandle& pawn);
 
     // Per slot: WaterMove ran, the next CategorizePosition is to be skipped.
-    bool m_bSkipNextCategorize[64] = {};
+    std::array<CEntityHandle, ABSOLUTE_PLAYER_LIMIT> m_skipNext{};
 };

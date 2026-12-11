@@ -51,4 +51,13 @@ public:
 	virtual bool SteamBanDisallowAccount(uint64_t steamId64) = 0;
 };
 
+#define GAMEFIXES_INTERFACE_VERSION_002 "IGameFixes002"
+
+class IGameFixes002 : public IGameFixes
+{
+public:
+    virtual bool ServerListPlayersHide(uint64_t steamId64) = 0;
+    virtual bool ServerListPlayersShow(uint64_t steamId64) = 0;
+};
+
 #endif // _INCLUDE_GAMEFIXES_IFACE_H_

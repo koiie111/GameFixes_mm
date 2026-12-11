@@ -29,156 +29,124 @@
 
 #include <algorithm>
 #include <chrono>
-#include <mutex>
-#include <queue>
+#include <limits>
+#include <memory>
 #include <vector>
 
 double g_dUniversalTime = 0.0;
-static double s_dLastTickTime = 0.0;
-static double s_dTimerNextThink = 0.0;
 
-static std::vector<Timer*> s_onceTimers;
-static std::vector<Timer*> s_repeatTimers;
-static std::mutex s_nextFrameMutex;
-static std::queue<std::function<void()>> s_nextFrameQueue;
+namespace
+{
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point s_lastTick;
+    double s_nextThink = std::numeric_limits<double>::infinity();
+    std::vector<std::unique_ptr<Timer>> s_timers;
+    // The only producer is the StartupServer hook on the game thread.
+    std::vector<std::function<void()>> s_pending;
+    std::vector<std::function<void()>> s_running;
+    bool s_dispatching = false;
+
+    void ReapTimers()
+    {
+        std::erase_if(s_timers, [](const auto& timer) { return timer->KillMe; });
+        s_nextThink = std::numeric_limits<double>::infinity();
+        for (const auto& timer : s_timers)
+            s_nextThink = (std::min)(s_nextThink, timer->ExecTime);
+    }
+}
 
 namespace scheduler
 {
     void Init()
     {
         g_dUniversalTime = 0.0;
-        s_dLastTickTime = 0.0;
-        s_dTimerNextThink = 0.0;
+        s_lastTick = Clock::now();
     }
 
     void Shutdown()
     {
-        for (auto* t : s_onceTimers) delete t;
-        for (auto* t : s_repeatTimers) delete t;
-        s_onceTimers.clear();
-        s_repeatTimers.clear();
+        s_pending.clear();
+        // Map changes can occur synchronously from a timer callback.
+        for (const auto& timer : s_timers)
+            timer->KillMe = true;
+        if (!s_dispatching)
+            ReapTimers();
+    }
 
-        std::lock_guard lock(s_nextFrameMutex);
-        std::queue<std::function<void()>> empty;
-        std::swap(s_nextFrameQueue, empty);
+    bool HasTimers()
+    {
+        return !s_timers.empty();
     }
 
     void NextFrame(std::function<void()> task)
     {
-        std::lock_guard lock(s_nextFrameMutex);
-        s_nextFrameQueue.emplace(std::move(task));
+        s_pending.push_back(std::move(task));
     }
 
     Timer* AddTimer(float interval, std::function<void()> callback, int flags)
     {
-        Timer* timer = new Timer(interval, g_dUniversalTime + interval, std::move(callback), flags);
-        if (flags & TIMER_FLAG_REPEAT)
-            s_repeatTimers.push_back(timer);
-        else
-            s_onceTimers.push_back(timer);
-        return timer;
+        auto& timer = s_timers.emplace_back(
+            std::make_unique<Timer>(interval, g_dUniversalTime + interval, std::move(callback), flags));
+        s_nextThink = (std::min)(s_nextThink, timer->ExecTime);
+        return timer.get();
     }
 
     void KillTimer(Timer* timer)
     {
-        if (!timer) return;
-
-        if (timer->InExec)
+        for (const auto& candidate : s_timers)
         {
-            timer->KillMe = true;
+            if (candidate.get() != timer)
+                continue;
+            candidate->KillMe = true;
+            if (!s_dispatching)
+                ReapTimers();
             return;
         }
-
-        auto kill = [](std::vector<Timer*>& list, Timer* target)
-        {
-            auto it = std::remove(list.begin(), list.end(), target);
-            if (it != list.end())
-            {
-                delete target;
-                list.erase(it, list.end());
-            }
-        };
-
-        if (timer->Flags & TIMER_FLAG_REPEAT)
-            kill(s_repeatTimers, timer);
-        else
-            kill(s_onceTimers, timer);
     }
 
     void Tick(bool simulating)
     {
         GF_VPROF("GameFixes::scheduler::Tick");
-
-        std::queue<std::function<void()>> local;
+        if (!s_pending.empty())
         {
-            std::lock_guard lock(s_nextFrameMutex);
-            std::swap(local, s_nextFrameQueue);
-        }
-        while (!local.empty())
-        {
-            local.front()();
-            local.pop();
+            s_running.swap(s_pending);
+            for (const auto& task : s_running)
+                task();
+            s_running.clear();
         }
 
-        double now = std::chrono::duration_cast<std::chrono::duration<double>>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-
-        if (simulating)
-            g_dUniversalTime += now - s_dLastTickTime;
-        else
-            g_dUniversalTime += 0.015;
-        s_dLastTickTime = now;
-
-        if (g_dUniversalTime < s_dTimerNextThink)
+        const auto now = Clock::now();
+        g_dUniversalTime += simulating ? std::chrono::duration<double>(now - s_lastTick).count() : 0.015;
+        s_lastTick = now;
+        if (g_dUniversalTime < s_nextThink)
             return;
 
-        for (int i = static_cast<int>(s_onceTimers.size()) - 1; i >= 0; --i)
+        s_dispatching = true;
+        const auto count = s_timers.size();
+        for (bool repeating : {false, true})
         {
-            Timer* t = s_onceTimers[i];
-            if (g_dUniversalTime >= t->ExecTime)
+            for (auto i = count; i > 0; --i)
             {
-                t->InExec = true;
-                t->Callback();
-                delete t;
-                s_onceTimers.erase(s_onceTimers.begin() + i);
-            }
-        }
-
-        for (int i = static_cast<int>(s_repeatTimers.size()) - 1; i >= 0; --i)
-        {
-            Timer* t = s_repeatTimers[i];
-            if (g_dUniversalTime >= t->ExecTime)
-            {
-                t->InExec = true;
-                t->Callback();
-                if (t->KillMe)
-                {
-                    delete t;
-                    s_repeatTimers.erase(s_repeatTimers.begin() + i);
+                Timer& timer = *s_timers[i - 1];
+                if (timer.KillMe || bool(timer.Flags & TIMER_FLAG_REPEAT) != repeating || g_dUniversalTime < timer.ExecTime)
                     continue;
-                }
-                t->InExec = false;
-                t->ExecTime = g_dUniversalTime + t->Interval;
+                timer.Callback();
+                if (repeating)
+                    timer.ExecTime = g_dUniversalTime + timer.Interval;
+                else
+                    timer.KillMe = true;
             }
         }
-
-        s_dTimerNextThink = g_dUniversalTime + 0.1;
+        s_dispatching = false;
+        ReapTimers();
     }
 
     void RemoveMapChangeTimers()
     {
-        auto remove = [](std::vector<Timer*>& list)
-        {
-            for (int i = static_cast<int>(list.size()) - 1; i >= 0; --i)
-            {
-                if (list[i]->Flags & TIMER_FLAG_NO_MAPCHANGE)
-                {
-                    delete list[i];
-                    list.erase(list.begin() + i);
-                }
-            }
-        };
-        remove(s_onceTimers);
-        remove(s_repeatTimers);
+        for (const auto& timer : s_timers)
+            if (timer->Flags & TIMER_FLAG_NO_MAPCHANGE)
+                timer->KillMe = true;
+        if (!s_dispatching)
+            ReapTimers();
     }
 }

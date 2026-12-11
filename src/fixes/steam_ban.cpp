@@ -107,6 +107,7 @@ void CSteamBanFix::Unload()
     m_hCheckSteamBan = nullptr;
     m_pBanMap = nullptr;
     m_firstSeen.clear();
+    m_bPassSkipped = false;
 }
 
 bool CSteamBanFix::AllowAccount(uint64_t steamId64)
@@ -195,7 +196,7 @@ KHook::Return<void> CSteamBanFix::GameSystem_Think_CheckSteamBanPost()
 
     // Whoever the pass wanted kicked has been kicked by now; the rest of the map
     // is stale and must not survive to the next frame. (Shared by @aiolos1045.)
-    if (m_bClearAfterPass && m_pBanMap && m_pBanMap->Count() > 0)
+    if (!KHook::WasOriginalFunctionSkipped() && m_bClearAfterPass && m_pBanMap && m_pBanMap->Count() > 0)
         m_pBanMap->RemoveAll();
 
     return { KHook::Action::Ignore };

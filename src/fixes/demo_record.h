@@ -50,6 +50,7 @@ public:
     bool Load(const FixModules& modules, char* error, size_t maxlen) override;
     void Unload() override;
 
+    bool NeedsStartupServer() const override { return true; }
     void OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName) override;
 
 public: // Hooks
@@ -59,6 +60,8 @@ public: // Hooks
 
 private:
     bool IsTvEnabled() const;
+    bool HasHumanPlayer() const;
+    unsigned m_blockedKicks = 0;
 
     // CServerSideClient's vtable (from libengine2); doubles as the hook's
     // stand-in object, see AsHookTarget().

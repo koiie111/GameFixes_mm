@@ -80,7 +80,8 @@ KHook::Return<void> CBeamCrashFix::CBeam_SetBeamOrigin(CBeam* pThis, const Vecto
     GF_VPROF("GameFixes::beam_crash::SetBeamOrigin");
 
     // Game code still works for parented beams; without a parent it would loop forever, so it's skipped and finished in Post.
-    if (pThis->m_CBodyComponent()->m_pSceneNode()->m_pParent())
+    if (!pThis || !pVecPosition || !pThis->m_CBodyComponent() || !pThis->m_CBodyComponent()->m_pSceneNode() ||
+        pThis->m_CBodyComponent()->m_pSceneNode()->m_pParent())
         return { KHook::Action::Ignore };
 
     return { KHook::Action::Supersede };
@@ -90,7 +91,8 @@ KHook::Return<void> CBeamCrashFix::CBeam_SetBeamOriginPost(CBeam* pThis, const V
 {
     GF_VPROF("GameFixes::beam_crash::SetBeamOriginPost");
 
-    pThis->m_CBodyComponent()->m_pSceneNode()->m_vecAbsOrigin() = *pVecPosition;
+    if (pThis && pVecPosition && pThis->m_CBodyComponent() && pThis->m_CBodyComponent()->m_pSceneNode())
+        pThis->m_CBodyComponent()->m_pSceneNode()->m_vecAbsOrigin() = *pVecPosition;
 
     return { KHook::Action::Ignore };
 }
@@ -100,7 +102,8 @@ KHook::Return<void> CBeamCrashFix::CBeam_SetBeamEndPos(CBeam* pThis, const Vecto
     GF_VPROF("GameFixes::beam_crash::SetBeamEndPos");
 
     // Same as CBeam_SetBeamOrigin.
-    if (pThis->m_CBodyComponent()->m_pSceneNode()->m_pParent())
+    if (!pThis || !pVecPosition || !pThis->m_CBodyComponent() || !pThis->m_CBodyComponent()->m_pSceneNode() ||
+        pThis->m_CBodyComponent()->m_pSceneNode()->m_pParent())
         return { KHook::Action::Ignore };
 
     return { KHook::Action::Supersede };
@@ -110,7 +113,8 @@ KHook::Return<void> CBeamCrashFix::CBeam_SetBeamEndPosPost(CBeam* pThis, const V
 {
     GF_VPROF("GameFixes::beam_crash::SetBeamEndPosPost");
 
-    pThis->m_vecEndPos() = *reinterpret_cast<const VectorWS*>(pVecPosition);
+    if (pThis && pVecPosition)
+        pThis->m_vecEndPos() = *reinterpret_cast<const VectorWS*>(pVecPosition);
 
     return { KHook::Action::Ignore };
 }

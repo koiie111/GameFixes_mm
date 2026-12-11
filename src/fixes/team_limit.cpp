@@ -46,13 +46,13 @@ bool CTeamLimitFix::Load(const FixModules& modules, char* error, size_t maxlen)
 
 void CTeamLimitFix::Unload()
 {
-    m_pGameRules = nullptr;
+    m_rulesProxy = {};
 }
 
 void CTeamLimitFix::OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName)
 {
     // New map, new cs_gamerules.
-    m_pGameRules = nullptr;
+    m_rulesProxy = {};
 }
 
 void CTeamLimitFix::OnGameFrame(bool simulating)
@@ -79,22 +79,28 @@ void CTeamLimitFix::OnGameFrame(bool simulating)
 
 CCSGameRules* CTeamLimitFix::GetGameRules()
 {
-    if (m_pGameRules)
-        return m_pGameRules;
-
     CGameEntitySystem* pEntitySystem = GameEntitySystem();
     if (!pEntitySystem)
         return nullptr;
 
+    if (m_rulesProxy.IsValid())
+    {
+        auto* proxy = static_cast<CCSGameRulesProxy*>(pEntitySystem->GetEntityInstance(m_rulesProxy));
+        if (proxy)
+            return proxy->m_pGameRules();
+        m_rulesProxy = {};
+    }
+
     // The rules object hangs off the one cs_gamerules entity; walk the active entity list for it.
     for (CEntityIdentity* pIdentity = pEntitySystem->m_EntityList.m_pFirstActiveEntity; pIdentity; pIdentity = pIdentity->m_pNext)
     {
-        if (!pIdentity->m_pInstance || V_strcmp(pIdentity->GetClassname(), "cs_gamerules") != 0)
+        if (!pIdentity->m_pInstance || !pIdentity->GetClassname() || V_strcmp(pIdentity->GetClassname(), "cs_gamerules") != 0)
             continue;
 
-        m_pGameRules = static_cast<CCSGameRulesProxy*>(pIdentity->m_pInstance)->m_pGameRules();
-        break;
+        auto* proxy = static_cast<CCSGameRulesProxy*>(pIdentity->m_pInstance);
+        m_rulesProxy = proxy->GetRefEHandle();
+        return proxy->m_pGameRules();
     }
 
-    return m_pGameRules;
+    return nullptr;
 }

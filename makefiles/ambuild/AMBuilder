@@ -18,6 +18,8 @@ for sdk_target in MMSPlugin.sdk_targets:
     os.path.join(builder.sourcePath, 'src', 'fixes', 'fix.cpp'),
     os.path.join(builder.sourcePath, 'src', 'fixes', 'abstract_entity.cpp'),
     os.path.join(builder.sourcePath, 'src', 'fixes', 'beam_crash.cpp'),
+    os.path.join(builder.sourcePath, 'src', 'fixes', 'block_peerlist.cpp'),
+    os.path.join(builder.sourcePath, 'src', 'fixes', 'cstv_bot_quota.cpp'),
     os.path.join(builder.sourcePath, 'src', 'fixes', 'demo_record.cpp'),
     os.path.join(builder.sourcePath, 'src', 'fixes', 'hammer_id.cpp'),
     os.path.join(builder.sourcePath, 'src', 'fixes', 'input_activator_crash.cpp'),

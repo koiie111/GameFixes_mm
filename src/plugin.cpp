@@ -27,6 +27,8 @@
 
 #include "fixes/abstract_entity.h"
 #include "fixes/beam_crash.h"
+#include "fixes/block_peerlist.h"
+#include "fixes/cstv_bot_quota.h"
 #include "fixes/demo_record.h"
 #include "fixes/fix.h"
 #include "fixes/hammer_id.h"
@@ -61,14 +63,6 @@ using namespace DynLibUtils;
 Plugin g_Plugin;
 PLUGIN_EXPOSE(Plugin, g_Plugin);
 
-Plugin::Plugin() :
-    // GameFrame Post: the fixes only read the frame. StartupServer Pre: demo_record edits the session's maxplayers before the engine reads it.
-    KHOOK_NEW(m_hGameFrame, &ISource2Server::GameFrame, this, nullptr, &Plugin::CSource2Server_GameFrame),
-    KHOOK_NEW(m_hStartupServer, &INetworkServerService::StartupServer, this, &Plugin::INetworkServerService_StartupServer, nullptr),
-    KHOOK_NEW(m_hLoadEventsFromFile, &IGameEventManager2::LoadEventsFromFile, this, nullptr, &Plugin::CGameEventManager_LoadEventsFromFile)
-{
-}
-
 bool Plugin::Load(PluginId id, ISmmAPI* ismm, char* error, size_t maxlen, bool late)
 {
     PLUGIN_SAVEVARS();
@@ -84,25 +78,25 @@ bool Plugin::Load(PluginId id, ISmmAPI* ismm, char* error, size_t maxlen, bool l
 
     CModule libserver(g_pSource2Server);
     CModule libengine(g_pEngineServer);
-    const FixModules modules{libserver, libengine};
+    CModule libnetworksystem(WIN_LINUX("networksystem.dll", "libnetworksystem.so"));
+    const FixModules modules{libserver, libengine, libnetworksystem};
 
-    // Resolved before anything is installed: AddGlobal on a null vtable would crash.
-    m_GameEventManagerVTable.m_pVTFs = libserver.GetVirtualTableByName("CGameEventManager").RCast<void**>();
-    if (!m_GameEventManagerVTable.m_pVTFs)
-    {
-        std::snprintf(error, maxlen, "CGameEventManager vtable not found");
-        return false;
-    }
-
+    scheduler::Init();
     if (!LoadFixes(modules, error, maxlen))
         return false;
 
-    scheduler::Init();
-
-    m_hGameFrame->Add(g_pSource2Server);
-    m_hStartupServer->Add(g_pNetworkServerService);
-
-    m_hLoadEventsFromFile->AddGlobal(AsHookTarget<IGameEventManager2>(m_GameEventManagerVTable));
+    if (!m_frameFixes.empty() || scheduler::HasTimers())
+    {
+        m_hGameFrame = new std::remove_pointer_t<decltype(m_hGameFrame)>(
+            &ISource2Server::GameFrame, this, nullptr, &Plugin::CSource2Server_GameFrame);
+        m_hGameFrame->Add(g_pSource2Server);
+    }
+    if (!m_startupFixes.empty())
+    {
+        m_hStartupServer = new std::remove_pointer_t<decltype(m_hStartupServer)>(
+            &INetworkServerService::StartupServer, this, &Plugin::INetworkServerService_StartupServer, nullptr);
+        m_hStartupServer->Add(g_pNetworkServerService);
+    }
 
     g_SMAPI->AddListener(this, this);
 
@@ -116,20 +110,16 @@ bool Plugin::Unload(char* error, size_t maxlen)
         m_hGameFrame->Remove(g_pSource2Server);
     if (m_hStartupServer)
         m_hStartupServer->Remove(g_pNetworkServerService);
-    if (m_GameEventManagerVTable.m_pVTFs && m_hLoadEventsFromFile)
-        m_hLoadEventsFromFile->RemoveGlobal(AsHookTarget<IGameEventManager2>(m_GameEventManagerVTable));
 
     delete m_hGameFrame;
     delete m_hStartupServer;
-    delete m_hLoadEventsFromFile;
     m_hGameFrame = nullptr;
     m_hStartupServer = nullptr;
-    m_hLoadEventsFromFile = nullptr;
-    m_GameEventManagerVTable.m_pVTFs = nullptr;
-    m_pGameEventManager = nullptr;
 
-    for (auto& fix : m_fixes)
-        fix->Unload();
+    m_frameFixes.clear();
+    m_startupFixes.clear();
+    for (auto it = m_fixes.rbegin(); it != m_fixes.rend(); ++it)
+        (*it)->Unload();
     m_fixes.clear();
 
     scheduler::Shutdown();
@@ -143,7 +133,7 @@ KHook::Return<void> Plugin::CSource2Server_GameFrame(ISource2Server* pThis, bool
 
     scheduler::Tick(simulating);
 
-    for (auto& fix : m_fixes)
+    for (auto* fix : m_frameFixes)
         fix->OnGameFrame(simulating);
 
     return { KHook::Action::Ignore };
@@ -155,25 +145,10 @@ KHook::Return<void> Plugin::INetworkServerService_StartupServer(INetworkServerSe
 
     scheduler::RemoveMapChangeTimers();
 
-    for (auto& fix : m_fixes)
+    for (auto* fix : m_startupFixes)
         fix->OnStartupServer(config, pszMapName);
 
     return { KHook::Action::Ignore };
-}
-
-KHook::Return<int> Plugin::CGameEventManager_LoadEventsFromFile(IGameEventManager2* pThis, const char* pszFilename, bool bSearchAll)
-{
-    GF_VPROF("GameFixes::LoadEventsFromFile");
-
-    if (!m_pGameEventManager)
-    {
-        m_pGameEventManager = pThis;
-
-        for (auto& fix : m_fixes)
-            fix->OnGameEventManagerReady(pThis);
-    }
-
-    return { KHook::Action::Ignore, 0 };
 }
 
 std::vector<std::unique_ptr<CFix>> Plugin::CreateFixes()
@@ -181,6 +156,8 @@ std::vector<std::unique_ptr<CFix>> Plugin::CreateFixes()
     std::vector<std::unique_ptr<CFix>> fixes;
     fixes.push_back(std::make_unique<CAbstractEntityFix>());
     fixes.push_back(std::make_unique<CBeamCrashFix>());
+    fixes.push_back(std::make_unique<CBlockPeerListFix>());
+    fixes.push_back(std::make_unique<CCstvBotQuotaFix>());
     fixes.push_back(std::make_unique<CDemoRecordFix>());
     fixes.push_back(std::make_unique<CHammerIdFix>());
     fixes.push_back(std::make_unique<CSlowAnimationFix>());
@@ -232,6 +209,10 @@ bool Plugin::LoadFixes(const FixModules& modules, char* error, size_t maxlen)
         }
 
         META_LOG(this, "%s: loaded\n", fix->GetName());
+        if (fix->NeedsGameFrame())
+            m_frameFixes.push_back(fix.get());
+        if (fix->NeedsStartupServer())
+            m_startupFixes.push_back(fix.get());
         m_fixes.push_back(std::move(fix));
     }
 
@@ -251,6 +232,12 @@ CFix* Plugin::FindFix(const char* pszName) const
 
 void* Plugin::OnMetamodQuery(const char* iface, int* ret)
 {
+    if (!V_strcmp(iface, GAMEFIXES_INTERFACE_VERSION_002))
+    {
+        if (ret)
+            *ret = META_IFACE_OK;
+        return static_cast<IGameFixes002*>(this);
+    }
     if (!V_strcmp(iface, GAMEFIXES_INTERFACE_VERSION))
     {
         if (ret)
@@ -275,6 +262,18 @@ bool Plugin::SteamBanDisallowAccount(uint64_t steamId64)
 {
     auto* pFix = static_cast<CSteamBanFix*>(FindFix("steam_ban"));
     return pFix && pFix->DisallowAccount(steamId64);
+}
+
+bool Plugin::ServerListPlayersHide(uint64_t steamId64)
+{
+    auto* fix = static_cast<CServerListPlayersFix*>(FindFix("server_list_players"));
+    return fix && fix->HidePlayer(steamId64);
+}
+
+bool Plugin::ServerListPlayersShow(uint64_t steamId64)
+{
+    auto* fix = static_cast<CServerListPlayersFix*>(FindFix("server_list_players"));
+    return fix && fix->ShowPlayer(steamId64);
 }
 
 ///////////////////////////////////////

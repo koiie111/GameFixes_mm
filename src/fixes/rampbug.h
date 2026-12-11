@@ -40,6 +40,8 @@
 #pragma once
 
 #include "fix.h"
+#include <const.h>
+#include <entityhandle.h>
 #include "plugin.h"
 #include "sdk/game/shared/movedata.h"
 #include "utils.hpp"
@@ -67,6 +69,7 @@ public:
     bool Load(const FixModules& modules, char* error, size_t maxlen) override;
     void Unload() override;
 
+    bool NeedsStartupServer() const override { return true; }
     void OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName) override;
 
 public: // Hooks
@@ -84,6 +87,7 @@ private:
     // What one player's movement pass left behind, from one call to the next.
     struct PlayerState
     {
+        CEntityHandle owner;
         CMoveData* pMoveData = nullptr;       // the pass in flight, null outside ProcessMovement
         bool bProcessingMovement = false;
         bool bPreviousOnGround = false;
@@ -93,8 +97,6 @@ private:
         Vector vecTPMVelocity;                // vec3_invalid until TryPlayerMove ran
         Vector vecTPMOrigin;
         Vector vecLastValidPlane;             // vec3_origin when there is none
-        Vector vecTakeoffVelocity;
-        Vector vecLandingOrigin;
         Vector vecLandingVelocity;
 
         void Reset();
@@ -116,8 +118,8 @@ private:
     static void SetVelocity(PlayerState& state, CBasePlayerPawn* pPawn, const Vector& vecVelocity);
     static void GetBounds(CCSPlayer_MovementServices* pServices, PlayerBounds_t& bounds);
 
-    void RegisterLanding(PlayerState& state, CBasePlayerPawn* pPawn, const Vector& vecVelocity);
-    void ApplySlopeFix(PlayerState& state, CBasePlayerPawn* pPawn);
+    void RegisterLanding(PlayerState& state, const Vector& vecVelocity);
+    void ApplySlopeFix(PlayerState& state, CBasePlayerPawn* pPawn, CCSPlayer_MovementServices* services);
     bool IsValidMovementTrace(trace_t& trace, const PlayerBounds_t& bounds, CTraceFilter* pFilter);
 
     // The engine's own TracePlayerBBox is gone; the player box is traced
@@ -125,5 +127,5 @@ private:
     void TracePlayerBBox(const Vector& start, const Vector& end, const PlayerBounds_t& bounds, CTraceFilter* pFilter, trace_t& pm);
     void* m_pNavPhysicsVTable = nullptr;
 
-    PlayerState m_states[64];
+    PlayerState m_states[ABSOLUTE_PLAYER_LIMIT];
 };

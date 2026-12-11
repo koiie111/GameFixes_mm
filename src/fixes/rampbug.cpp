@@ -83,6 +83,7 @@ namespace
 
 void CRampbugFix::PlayerState::Reset()
 {
+    owner = {};
     pMoveData = nullptr;
     bProcessingMovement = false;
     bPreviousOnGround = false;
@@ -97,8 +98,6 @@ void CRampbugFix::PlayerState::ForgetSurface()
     vecTPMVelocity = vec3_invalid;
     vecTPMOrigin = vec3_invalid;
     vecLastValidPlane = vec3_origin;
-    vecTakeoffVelocity = vec3_origin;
-    vecLandingOrigin = vec3_origin;
     vecLandingVelocity = vec3_origin;
 }
 
@@ -109,7 +108,6 @@ void CRampbugFix::ReadConfig(KeyValues* pConfig)
 
 CRampbugFix::CRampbugFix() :
     KHOOK_NEW(m_hProcessMovement, this, &CRampbugFix::CCSPlayer_MovementServices_ProcessMovement, &CRampbugFix::CCSPlayer_MovementServices_ProcessMovementPost),
-    KHOOK_NEW(m_hTryPlayerMove, this, &CRampbugFix::CCSPlayer_MovementServices_TryPlayerMove, &CRampbugFix::CCSPlayer_MovementServices_TryPlayerMovePost),
     KHOOK_NEW(m_hCategorizePosition, this, &CRampbugFix::CCSPlayer_MovementServices_CategorizePosition, nullptr)
 {
     for (PlayerState& state : m_states)
@@ -152,6 +150,9 @@ bool CRampbugFix::Load(const FixModules& modules, char* error, size_t maxlen)
     m_pNavPhysicsVTable = pNavPhysicsVTable.GetPtr();
 
     m_hProcessMovement->Configure(pProcessMovement.GetPtr());
+    m_hTryPlayerMove = new std::remove_pointer_t<decltype(m_hTryPlayerMove)>(
+        this, &CRampbugFix::CCSPlayer_MovementServices_TryPlayerMove,
+        m_bOverrideTryPlayerMove ? &CRampbugFix::CCSPlayer_MovementServices_TryPlayerMovePost : nullptr);
     m_hTryPlayerMove->Configure(pTryPlayerMove.GetPtr());
     m_hCategorizePosition->Configure(pCategorizePosition.GetPtr());
 
@@ -196,13 +197,21 @@ CRampbugFix::PlayerState* CRampbugFix::GetState(CCSPlayer_MovementServices* pSer
 
     // Controllers sit at entity index 1..64, one per slot.
     const int nSlot = pController->GetEntityIndex().Get() - 1;
-    if (nSlot < 0 || nSlot >= 64)
+    if (nSlot < 0 || nSlot >= ABSOLUTE_PLAYER_LIMIT)
         return nullptr;
 
     if (ppPawn)
         *ppPawn = pPawn;
 
-    return &m_states[nSlot];
+    auto& state = m_states[nSlot];
+    const auto owner = pPawn->GetRefEHandle();
+    if (state.owner != owner)
+    {
+        state.Reset();
+        state.owner = owner;
+        state.bPreviousOnGround = (pPawn->m_fFlags() & FL_ONGROUND) != 0;
+    }
+    return &state;
 }
 
 // Inside a pass the move data is where the player is: the game writes the scene
@@ -247,22 +256,21 @@ void CRampbugFix::GetBounds(CCSPlayer_MovementServices* pServices, PlayerBounds_
     bounds.maxs = Vector(16.0f, 16.0f, pServices->m_bDucked() ? 54.0f : 72.0f);
 }
 
-void CRampbugFix::RegisterLanding(PlayerState& state, CBasePlayerPawn* pPawn, const Vector& vecVelocity)
+void CRampbugFix::RegisterLanding(PlayerState& state, const Vector& vecVelocity)
 {
-    GetOrigin(state, pPawn, state.vecLandingOrigin);
 
     state.vecLandingVelocity = vecVelocity;
 }
 
 // Landing on a slope: the game clips the landing velocity against the slope
 // and loses speed the player should keep.
-void CRampbugFix::ApplySlopeFix(PlayerState& state, CBasePlayerPawn* pPawn)
+void CRampbugFix::ApplySlopeFix(PlayerState& state, CBasePlayerPawn* pPawn, CCSPlayer_MovementServices* services)
 {
     if (!state.bProcessingMovement || !state.pMoveData)
         return;
 
     PlayerBounds_t bounds;
-    GetBounds(static_cast<CCSPlayer_MovementServices*>(pPawn->m_pMovementServices()), bounds);
+    GetBounds(services, bounds);
 
     CTraceFilterPlayerMovementCS filter(pPawn);
     Vector ground = state.pMoveData->m_vecAbsOrigin;
@@ -351,12 +359,8 @@ KHook::Return<void> CRampbugFix::CCSPlayer_MovementServices_ProcessMovement(CCSP
     {
         Vector velocity;
         GetVelocity(*pState, pPawn, velocity);
-        RegisterLanding(*pState, pPawn, velocity);
-        ApplySlopeFix(*pState, pPawn);
-    }
-    else if (pState->bPreviousOnGround && !bOnGround)
-    {
-        GetVelocity(*pState, pPawn, pState->vecTakeoffVelocity);
+        RegisterLanding(*pState, velocity);
+        ApplySlopeFix(*pState, pPawn, pThis);
     }
 
     return { KHook::Action::Ignore };
@@ -395,6 +399,8 @@ KHook::Return<void> CRampbugFix::CCSPlayer_MovementServices_TryPlayerMove(CCSPla
 
     PlayerState& state = *pState;
     state.bOverrideTPM = false;
+    state.vecTPMOrigin = vec3_invalid;
+    state.vecTPMVelocity = vec3_invalid;
     state.bDidTPM = true;
 
     const CGlobalVars* pGlobals = g_pEngineServer->GetServerGlobals();
@@ -432,21 +438,22 @@ KHook::Return<void> CRampbugFix::CCSPlayer_MovementServices_TryPlayerMove(CCSPla
         // Assume the whole way from the origin to the end point is free.
         VectorMA(start, timeLeft, velocity, end);
 
-        if (pFirstDest && end == *pFirstDest)
+        if (end == start)
+            break;
+        if (pFirstDest && pFirstTrace && end == *pFirstDest)
         {
             pm = *pFirstTrace;
         }
         else
         {
             TracePlayerBBox(start, end, bounds, &filter, pm);
-            if (end == start)
-                continue;
 
-            if (IsValidMovementTrace(pm, bounds, &filter) && pm.m_flFraction == 1.0f)
+            const bool validTrace = IsValidMovementTrace(pm, bounds, &filter);
+            if (validTrace && pm.m_flFraction == 1.0f)
                 break;  // nothing in the way
 
             if (state.vecLastValidPlane.Length() > FLT_EPSILON
-                && (!IsValidMovementTrace(pm, bounds, &filter) || pm.m_vHitNormal.Dot(state.vecLastValidPlane) < RAMP_BUG_THRESHOLD
+                && (!validTrace || pm.m_vHitNormal.Dot(state.vecLastValidPlane) < RAMP_BUG_THRESHOLD
                     || (potentiallyStuck && pm.m_flFraction == 0.0f)))
             {
                 // A plane that would change the velocity a lot: make sure it is a real one.
@@ -590,7 +597,8 @@ KHook::Return<void> CRampbugFix::CCSPlayer_MovementServices_TryPlayerMove(CCSPla
         }
     }
 
-    state.vecTPMOrigin = pm.m_vEndPos;
+    if (state.bOverrideTPM)
+        state.vecTPMOrigin = pm.m_vEndPos;
     state.vecTPMVelocity = velocity;
 
     return { KHook::Action::Ignore };
@@ -598,6 +606,8 @@ KHook::Return<void> CRampbugFix::CCSPlayer_MovementServices_TryPlayerMove(CCSPla
 
 KHook::Return<void> CRampbugFix::CCSPlayer_MovementServices_TryPlayerMovePost(CCSPlayer_MovementServices* pThis, CMoveData* pMove, Vector* pFirstDest, trace_t* pFirstTrace, bool* pIsSurfing)
 {
+    if (!m_bOverrideTryPlayerMove)
+        return { KHook::Action::Ignore };
     GF_VPROF("GameFixes::rampbug::TryPlayerMovePost");
 
     CBasePlayerPawn* pPawn = nullptr;
@@ -606,7 +616,7 @@ KHook::Return<void> CRampbugFix::CCSPlayer_MovementServices_TryPlayerMovePost(CC
         return { KHook::Action::Ignore };
 
     // Our walk ending in a standstill is no result to put back
-    if (!m_bOverrideTryPlayerMove || !pState->bOverrideTPM || pState->vecTPMVelocity == vec3_invalid || pState->vecTPMVelocity.LengthSqr() < 1.0f)
+    if (!pState->bOverrideTPM || pState->vecTPMVelocity == vec3_invalid || pState->vecTPMVelocity.LengthSqr() < 1.0f)
         return { KHook::Action::Ignore };
 
     Vector velocity;

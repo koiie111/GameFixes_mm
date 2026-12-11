@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <limits>
+#include <tier0/keyvalues.h>
 
 using namespace DynLibUtils;
 
@@ -52,6 +53,11 @@ static constexpr uint32_t kMaxPacketsPerWindow = 1024;
 CVoiceFloodFix::CVoiceFloodFix() :
     KHOOK_NEW(m_hProcessVoiceData, &CServerSideClientBase::ProcessVoiceData, this, &CVoiceFloodFix::CServerSideClient_ProcessVoiceData, nullptr)
 {
+}
+
+void CVoiceFloodFix::ReadConfig(KeyValues* config)
+{
+    m_queueLimit = (std::max)(0, config->GetInt("queue_limit", 1000));
 }
 
 bool CVoiceFloodFix::Load(const FixModules& modules, char* error, size_t maxlen)
@@ -155,6 +161,11 @@ bool CVoiceFloodFix::ShouldDrop(CServerSideClientBase* pClient, const CCLCMsg_Vo
     // Forget what fell out of the window, then take this message only if it
     // still fits.
     Budget& budget = m_Budgets[nSlot];
+    if (budget.owner != msg.xuid())
+    {
+        budget = {};
+        budget.owner = msg.xuid();
+    }
     const Clock::time_point now = Clock::now();
     while (!budget.recent.empty() && now - budget.recent.front().time >= kBudgetWindow)
     {
@@ -169,6 +180,17 @@ bool CVoiceFloodFix::ShouldDrop(CServerSideClientBase* pClient, const CCLCMsg_Vo
         return true;
     if (budget.packets + packets > kMaxPacketsPerWindow)
         return true;
+
+    if (m_queueLimit > 0)
+    {
+        while (!budget.queue.empty() && now - budget.queue.begin()->second >= kBudgetWindow)
+            budget.queue.erase(budget.queue.begin());
+        if (budget.queue.size() >= static_cast<size_t>(m_queueLimit))
+            return true;
+        const uint64_t key = (static_cast<uint64_t>(audio.section_number()) << 32)
+                           | static_cast<uint32_t>(audio.sequence_bytes());
+        budget.queue.emplace(key, now);
+    }
 
     budget.recent.push_back({ now, cost, packets });
     budget.cost += cost;

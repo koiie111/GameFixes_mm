@@ -27,6 +27,10 @@
 
 #include <engine2/gamesessionconfiguration.h>
 #include "utils.hpp"
+#include "sdk/schema/classes/CBasePlayerController.h"
+#include <const.h>
+#include <gameentitysystem.h>
+#include <netmessages.pb.h>
 #include "vprof.hpp"
 
 #include <dynlibutils/module.hpp>
@@ -76,7 +80,10 @@ bool CDemoRecordFix::IsTvEnabled() const
 
 void CDemoRecordFix::OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName)
 {
-    if (!IsTvEnabled())
+    if (m_blockedKicks)
+        Log("blocked %u GOTV kicks on the last map", m_blockedKicks);
+    m_blockedKicks = 0;
+    if (!IsTvEnabled() || config.max_clients() >= ABSOLUTE_PLAYER_LIMIT)
         return;
 
     // The engine reads max_clients after this Pre hook, so the GOTV slot comes on top of the configured player count instead of eating one.
@@ -88,11 +95,27 @@ KHook::Return<void> CDemoRecordFix::CServerSideClient_Disconnect(CServerSideClie
 {
     GF_VPROF("GameFixes::demo_record::Disconnect");
 
-    if (pThis->m_bIsHLTV && IsTvEnabled())
+    if (pThis && pThis->m_bIsHLTV && reason == NETWORK_DISCONNECT_KICKED && IsTvEnabled() && HasHumanPlayer())
     {
         Log("GOTV is enabled, blocking the GOTV client's disconnect");
         return { KHook::Action::Supersede };
     }
 
     return { KHook::Action::Ignore };
+}
+
+bool CDemoRecordFix::HasHumanPlayer() const
+{
+    auto* entities = GameEntitySystem();
+    auto* globals = g_pEngineServer->GetServerGlobals();
+    if (!entities || !globals)
+        return true;
+
+    for (int i = 0; i < globals->maxClients; ++i)
+    {
+        auto* controller = static_cast<CBasePlayerController*>(entities->GetEntityInstance(CEntityIndex(i + 1)));
+        if (controller && controller->IsConnected() && !controller->IsBot() && !controller->IsHLTV())
+            return true;
+    }
+    return false;
 }

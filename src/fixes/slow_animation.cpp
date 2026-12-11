@@ -26,6 +26,9 @@
 #include "slow_animation.h"
 
 #include "scheduler.h"
+#include <cmath>
+#include <cstring>
+#include <utility>
 #include "sdk/schema/classes/CBasePlayerController.h"
 #include <engine2/gamesessionconfiguration.h>
 #include "vprof.hpp"
@@ -43,6 +46,8 @@ void CSlowAnimationFix::ReadConfig(KeyValues* pConfig)
     m_flReloadInterval = pConfig->GetFloat("reload_interval", 1800.0f);
 
     // Anything shorter would just keep flipping the map around.
+    if (!std::isfinite(m_flReloadInterval))
+        m_flReloadInterval = 1800.0f;
     if (m_flReloadInterval < 60.0f)
         m_flReloadInterval = 60.0f;
 }
@@ -65,21 +70,23 @@ void CSlowAnimationFix::Unload()
 
 void CSlowAnimationFix::OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName)
 {
+    const auto generation = ++m_mapGeneration;
+    const auto remaining = std::exchange(m_pendingTimelimit, std::nullopt);
+    const bool sameMap = pszMapName && std::strcmp(m_szMap, pszMapName) == 0;
     V_snprintf(m_szMap, sizeof(m_szMap), "%s", (pszMapName && pszMapName[0]) ? pszMapName : "unknown");
     m_dMapStartTime = g_dUniversalTime;
 
     Log("map snapshot '%s'", m_szMap);
 
-    if (m_flPendingTimelimit < 0.0f)
+    if (!sameMap || !remaining)
         return;
 
-    const float flRemaining = m_flPendingTimelimit;
-    m_flPendingTimelimit = -1.0f;
+    const float flRemaining = *remaining;
 
     // The map's own cfg runs after StartupServer and would overwrite the value; one frame later is past that.
-    scheduler::NextFrame([this, flRemaining]()
+    scheduler::NextFrame([this, flRemaining, generation]()
     {
-        if (!m_timelimit || !m_timelimit->IsValidRef())
+        if (generation != m_mapGeneration || !m_timelimit || !m_timelimit->IsValidRef())
             return;
 
         const float flValue = flRemaining > 0.0f ? flRemaining : 0.1f;
@@ -99,19 +106,25 @@ void CSlowAnimationFix::OnReloadTimer()
     }
 
     const int iPlayers = CountHumanPlayers();
+    if (iPlayers < 0)
+        return;
     if (iPlayers > 0)
     {
         Log("reload skipped: %d human player(s) on '%s', next check in %.0f s", iPlayers, m_szMap, m_flReloadInterval);
         return;
     }
 
+    if (!std::strcmp(m_szMap, "unknown"))
+        return;
+
     const float flElapsedMinutes = static_cast<float>(g_dUniversalTime - m_dMapStartTime) / 60.0f;
     const float flTimelimit = (m_timelimit && m_timelimit->IsValidRef()) ? m_timelimit->Get() : 0.0f;
 
+    m_pendingTimelimit.reset();
     if (flTimelimit > 0.0f)
     {
-        m_flPendingTimelimit = flTimelimit - flElapsedMinutes;
-        Log("timelimit %.1f min, elapsed %.1f min -> restoring %.1f min after the reload", flTimelimit, flElapsedMinutes, m_flPendingTimelimit);
+        m_pendingTimelimit = flTimelimit - flElapsedMinutes;
+        Log("timelimit %.1f min, elapsed %.1f min -> restoring %.1f min after the reload", flTimelimit, flElapsedMinutes, *m_pendingTimelimit);
     }
 
     if (g_pEngineServer->IsMapValid(m_szMap))
@@ -134,7 +147,7 @@ int CSlowAnimationFix::CountHumanPlayers() const
     CGameEntitySystem* pEntitySystem = GameEntitySystem();
     CGlobalVars* pGlobals = g_pEngineServer->GetServerGlobals();
     if (!pEntitySystem || !pGlobals)
-        return 0;
+        return -1;
 
     int iPlayers = 0;
     for (int i = 0; i < pGlobals->maxClients; i++)
