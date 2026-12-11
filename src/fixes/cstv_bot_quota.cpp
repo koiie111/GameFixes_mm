@@ -82,8 +82,12 @@ KHook::Return<bool> CCstvBotQuotaFix::EndSelection(int)
 
 KHook::Return<bool> CCstvBotQuotaFix::CheckCandidate(const void*, const CBasePlayerController* first, const CBasePlayerController*)
 {
+    // The engine also uses the predicate outside bot-quota selection.
+    if (!m_selectionDepth || !first)
+        return { KHook::Action::Ignore, false };
+
     GF_VPROF("GameFixes::cstv_bot_quota::CheckCandidate");
-    if (m_selectionDepth && first && const_cast<CBasePlayerController*>(first)->IsHLTV())
+    if (const_cast<CBasePlayerController*>(first)->IsHLTV())
         return { KHook::Action::Supersede, false };
     return { KHook::Action::Ignore, false };
 }
