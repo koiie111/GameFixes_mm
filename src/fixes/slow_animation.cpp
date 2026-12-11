@@ -54,7 +54,6 @@ void CSlowAnimationFix::ReadConfig(KeyValues* pConfig)
 
 bool CSlowAnimationFix::Load(const FixModules& modules, char* error, size_t maxlen)
 {
-    m_timelimit = std::make_unique<CConVarRef<float>>("mp_timelimit");
     m_pReloadTimer = scheduler::AddTimer(m_flReloadInterval, [this]() { OnReloadTimer(); }, TIMER_FLAG_REPEAT);
 
     Log("checking for an empty server every %.0f s", m_flReloadInterval);
@@ -65,7 +64,6 @@ void CSlowAnimationFix::Unload()
 {
     scheduler::KillTimer(m_pReloadTimer);
     m_pReloadTimer = nullptr;
-    m_timelimit.reset();
 }
 
 void CSlowAnimationFix::OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName)
@@ -86,12 +84,15 @@ void CSlowAnimationFix::OnStartupServer(const GameSessionConfiguration_t& config
     // The map's own cfg runs after StartupServer and would overwrite the value; one frame later is past that.
     scheduler::NextFrame([this, flRemaining, generation]()
     {
-        if (generation != m_mapGeneration || !m_timelimit || !m_timelimit->IsValidRef())
+        if (generation != m_mapGeneration)
             return;
 
+        ConVarRefAbstract timelimit("mp_timelimit");
+        if (!timelimit.IsValidRef() || !timelimit.IsConVarDataAvailable())
+            return;
         const float flValue = flRemaining > 0.0f ? flRemaining : 0.1f;
-        Log("restoring the remaining timelimit -> mp_timelimit %.1f", flValue);
-        m_timelimit->Set(flValue);
+        timelimit.SetFloat(flValue);
+        Log("restored mp_timelimit %.1f (requested %.1f)", timelimit.GetFloat(), flValue);
     });
 }
 
@@ -118,7 +119,11 @@ void CSlowAnimationFix::OnReloadTimer()
         return;
 
     const float flElapsedMinutes = static_cast<float>(g_dUniversalTime - m_dMapStartTime) / 60.0f;
-    const float flTimelimit = (m_timelimit && m_timelimit->IsValidRef()) ? m_timelimit->Get() : 0.0f;
+    // Resolve the registered ConVar here. During a cold plugin load this
+    // game ConVar may still be a reference or have a different storage type.
+    ConVarRefAbstract timelimit("mp_timelimit");
+    const float flTimelimit = timelimit.IsValidRef() && timelimit.IsConVarDataAvailable()
+        ? timelimit.GetFloat() : 0.0f;
 
     m_pendingTimelimit.reset();
     if (flTimelimit > 0.0f)

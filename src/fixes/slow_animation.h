@@ -34,7 +34,6 @@
 
 #include <tier0/convar.h>
 
-#include <memory>
 #include <optional>
 #include <cstdint>
 
@@ -59,7 +58,6 @@ private:
     // Seconds between empty-server checks ("reload_interval").
     float m_flReloadInterval = 1800.0f;
 
-    std::unique_ptr<CConVarRef<float>> m_timelimit;
     Timer* m_pReloadTimer = nullptr;
 
     // Map name and universal time from the last StartupServer.
