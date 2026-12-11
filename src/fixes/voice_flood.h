@@ -83,6 +83,7 @@ private:
         std::deque<Work> recent;
         std::multimap<uint64_t, Clock::time_point> queue;
         uint64_t owner = 0;
+        CPlayerUserId userId{};
         size_t cost = 0;
         uint32_t packets = 0;
     };

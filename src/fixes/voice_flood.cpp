@@ -161,10 +161,11 @@ bool CVoiceFloodFix::ShouldDrop(CServerSideClientBase* pClient, const CCLCMsg_Vo
     // Forget what fell out of the window, then take this message only if it
     // still fits.
     Budget& budget = m_Budgets[nSlot];
-    if (budget.owner != msg.xuid())
+    if (budget.owner != msg.xuid() || budget.userId != pClient->GetUserID())
     {
         budget = {};
         budget.owner = msg.xuid();
+        budget.userId = pClient->GetUserID();
     }
     const Clock::time_point now = Clock::now();
     while (!budget.recent.empty() && now - budget.recent.front().time >= kBudgetWindow)

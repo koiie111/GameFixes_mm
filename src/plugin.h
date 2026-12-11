@@ -81,6 +81,7 @@ private:
     bool LoadFixes(const FixModules& modules, char* error, size_t maxlen);
 
     std::vector<std::unique_ptr<CFix>> m_fixes;
+    bool m_tickScheduler = false;
     std::vector<CFix*> m_frameFixes;
     std::vector<CFix*> m_startupFixes;
 

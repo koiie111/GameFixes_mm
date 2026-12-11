@@ -78,24 +78,35 @@ bool Plugin::Load(PluginId id, ISmmAPI* ismm, char* error, size_t maxlen, bool l
 
     CModule libserver(g_pSource2Server);
     CModule libengine(g_pEngineServer);
-    CModule libnetworksystem(WIN_LINUX("networksystem.dll", "libnetworksystem.so"));
+    CModule libnetworksystem(WIN_LINUX("networksystem", "libnetworksystem"));
     const FixModules modules{libserver, libengine, libnetworksystem};
 
     scheduler::Init();
     if (!LoadFixes(modules, error, maxlen))
         return false;
 
-    if (!m_frameFixes.empty() || scheduler::HasTimers())
+    m_tickScheduler = scheduler::HasTimers();
+    if (!m_frameFixes.empty() || m_tickScheduler)
     {
         m_hGameFrame = new std::remove_pointer_t<decltype(m_hGameFrame)>(
             &ISource2Server::GameFrame, this, nullptr, &Plugin::CSource2Server_GameFrame);
         m_hGameFrame->Add(g_pSource2Server);
+        if (!m_hGameFrame->IsActive())
+        {
+            std::snprintf(error, maxlen, "could not install GameFrame hook");
+            return false;
+        }
     }
     if (!m_startupFixes.empty())
     {
         m_hStartupServer = new std::remove_pointer_t<decltype(m_hStartupServer)>(
             &INetworkServerService::StartupServer, this, &Plugin::INetworkServerService_StartupServer, nullptr);
         m_hStartupServer->Add(g_pNetworkServerService);
+        if (!m_hStartupServer->IsActive())
+        {
+            std::snprintf(error, maxlen, "could not install StartupServer hook");
+            return false;
+        }
     }
 
     g_SMAPI->AddListener(this, this);
@@ -131,7 +142,8 @@ KHook::Return<void> Plugin::CSource2Server_GameFrame(ISource2Server* pThis, bool
 {
     GF_VPROF("GameFixes::GameFrame");
 
-    scheduler::Tick(simulating);
+    if (m_tickScheduler)
+        scheduler::Tick(simulating);
 
     for (auto* fix : m_frameFixes)
         fix->OnGameFrame(simulating);

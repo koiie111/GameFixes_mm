@@ -1,6 +1,6 @@
 # The plugin's metamod .vdf -- CMake twin of makefiles/ambuild/metamod.ambuild.
 # Both fill in the same makefiles/metamod/<name>.vdf.in; this writes it to
-# configs/addons/metamod/, which package.cmake copies into the build tree.
+# the build tree, so each platform gets its own VDF.
 
 if (WIN32)
     set(PROJECT_VDF_PLATFORM "win64")
