@@ -113,7 +113,7 @@ python ../configure.py --enable-optimize --sdks cs2 --mms_path=$MMSOURCE_DEV --s
 ambuild
 ```
 
-The package lands in `build/package/cs2/`; add `configs/addons/game_fixes/game_fixes.ini` next to it.
+The package in `build/package/cs2/` includes the binary, Metamod VDF and INI.
 
 ## Verification
 

@@ -46,8 +46,6 @@ CDemoRecordFix::CDemoRecordFix() :
 
 bool CDemoRecordFix::Load(const FixModules& modules, char* error, size_t maxlen)
 {
-    m_tvEnable = std::make_unique<CConVarRef<bool>>("tv_enable");
-
     CMemory pVTable = modules.engine.GetVirtualTableByName("CServerSideClient");
     if (!pVTable)
     {
@@ -70,12 +68,12 @@ void CDemoRecordFix::Unload()
     delete m_hDisconnect;
     m_hDisconnect = nullptr;
     m_VTable.m_pVTFs = nullptr;
-    m_tvEnable.reset();
 }
 
 bool CDemoRecordFix::IsTvEnabled() const
 {
-    return m_tvEnable && m_tvEnable->IsValidRef() && m_tvEnable->Get();
+    const ConVarRefAbstract tvEnable("tv_enable");
+    return tvEnable.IsValidRef() && tvEnable.IsConVarDataAvailable() && tvEnable.GetBool();
 }
 
 void CDemoRecordFix::OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName)

@@ -38,7 +38,6 @@
 #include <engine2/serversideclientbase.h>
 #include <tier0/convar.h>
 
-#include <memory>
 
 class CDemoRecordFix final : public CFix
 {
@@ -67,7 +66,4 @@ private:
     // stand-in object, see AsHookTarget().
     DynLibUtils::VirtualTable m_VTable;
 
-    // tv_enable; both the disconnect block and the extra slot are no-ops
-    // while it's off.
-    std::unique_ptr<CConVarRef<bool>> m_tvEnable;
 };

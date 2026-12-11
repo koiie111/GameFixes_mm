@@ -2,7 +2,21 @@
 
 Build GameFixes and install the generated `addons` tree in a dedicated local copy of CS2 with Metamod 2.0. Use the same game build, Metamod build, INI, map, bot quota and CPU affinity for each binary being compared.
 
-For Docker, start `cs2 -dedicated -insecure +sv_lan 1 +sv_hibernate_when_empty 0 +map de_mirage` as PID 1 with a writable FIFO at `/fixture/console`. Keep the fixture on loopback or an isolated LAN. Use `meta version` and `meta list` to confirm the loader and plugin. Hash the installed binary and save the startup log before the run.
+For Docker, mount a prepared CS2 installation at `/fixture/game`, set
+`HOME` to the fixture's test home and launch its Linux dedicated binary as
+PID 1. Run this in the fixture's entrypoint shell.
+
+```sh
+cd /fixture
+test -p console || mkfifo console
+exec 3<> console
+exec ./game/bin/linuxsteamrt64/cs2 -dedicated -insecure -ip 127.0.0.1 \
+  -port 27997 -maxplayers 64 +sv_lan 1 +sv_hibernate_when_empty 0 +map de_mirage <&3
+```
+
+Confirm the loader with `meta version` and the plugin with `meta list`. Hash the
+installed binary and save the startup log before the run. Use the same
+engine, CPU affinity and arguments when switching packages.
 
 ```sh
 python3 tests/linux_lan_compare.py gamefixes-lan --variant candidate \
