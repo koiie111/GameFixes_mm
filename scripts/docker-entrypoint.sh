@@ -19,23 +19,24 @@ fi
 export GITHUB_SHA_SHORT="$(git rev-parse --short HEAD)"
 
 ### --- Download s2sdk + Metamod-Source ------------------------------------
-SDK_DIR="/tmp/sdk"
+source scripts/sdk-revisions.env
+SDK_DIR="$(mktemp -d)"
+trap 'rm -rf -- "$SDK_DIR"' EXIT
 S2SDK_DIR="$SDK_DIR/s2sdk"
 S2SDK_MANIFESTS_DIR="$SDK_DIR/s2sdk-manifests"
 MMSOURCE_DIR="$SDK_DIR/metamod-source"
 
-echo "=== Preparing temporary SDK directory ==="
-rm -rf "$SDK_DIR"
-mkdir -p "$SDK_DIR"
+fetch_sdk() {
+    local url="$1" rev="$2" dest="$3"
+    git init -q "$dest"
+    git -C "$dest" fetch --quiet --depth 1 "$url" "$rev"
+    git -C "$dest" checkout --quiet --detach FETCH_HEAD
+    git -C "$dest" submodule update --init --recursive
+}
 
-echo "=== Downloading s2sdk ==="
-git clone --recursive --branch cs2 --single-branch https://github.com/Source2Mod/s2sdk.git "$S2SDK_DIR"
-
-echo "=== Downloading s2sdk-manifests ==="
-git clone --branch master --single-branch https://github.com/Source2Mod/s2sdk-manifests.git "$S2SDK_MANIFESTS_DIR"
-
-echo "=== Downloading Metamod-Source ==="
-git clone --recursive --branch master --single-branch https://github.com/Source2Mod/metamod-source.git "$MMSOURCE_DIR"
+fetch_sdk https://github.com/Source2Mod/s2sdk.git "$S2SDK_REV" "$S2SDK_DIR"
+fetch_sdk https://github.com/Source2Mod/s2sdk-manifests.git "$S2SDK_MANIFESTS_REV" "$S2SDK_MANIFESTS_DIR"
+fetch_sdk https://github.com/alliedmodders/metamod-source.git "$MMSOURCE_REV" "$MMSOURCE_DIR"
 
 ### --- Export env vars for CMake ------------------------------------------
 export S2SDK="$S2SDK_DIR"

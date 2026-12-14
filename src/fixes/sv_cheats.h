@@ -29,6 +29,10 @@
 #pragma once
 
 #include "fix.h"
+#include "plugin.h"
+#include <const.h>
+#include <entityhandle.h>
+#include <vector>
 
 #include <icvar.h>
 
@@ -40,7 +44,26 @@ public:
     bool Load(const FixModules& modules, char* error, size_t maxlen) override;
     void Unload() override;
 
+    bool NeedsGameFrame() const override { return true; }
+    bool NeedsStartupServer() const override { return true; }
+    void OnGameFrame(bool simulating) override;
+    void OnStartupServer(const GameSessionConfiguration_t&, const char*) override;
+
 private:
+    struct NoclipState
+    {
+        CEntityHandle pawn;
+        CPlayerSlot slot;
+        MoveType_t moveType{};
+    };
+    void RememberNoclip(const NoclipState& before);
+    KHook::Return<void> BeforeCommand(const CCommandContext&, const CCommand&);
+    KHook::Return<void> AfterCommand(const CCommandContext&, const CCommand&);
+    KHook::Function<void, const CCommandContext&, const CCommand&>* m_noclipCallback = nullptr;
+    ConVarRefAbstract m_cheats{"sv_cheats"};
+    std::vector<NoclipState> m_pending;
+    std::vector<NoclipState> m_tracked;
+
     // ICvar hands out one plain function pointer per callback, so the one
     // fix instance is reached through s_pInstance.
     static void OnConVarChanged(ConVarRefAbstract* pConVar, CSplitScreenSlot nSlot, const char* pszNewValue, const char* pszOldValue, ConVarUserInfoSet_t* pUserInfo);

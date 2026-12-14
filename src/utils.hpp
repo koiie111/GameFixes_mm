@@ -32,6 +32,7 @@
 #include <dynlibutils/virtual.hpp>
 #include <dynlibutils/vthook.hpp>
 
+#include <khook/memory.hpp>
 #include <cstddef>
 #include <cstring>
 #include <type_traits>
@@ -43,33 +44,20 @@
 #endif
 
 // Overwrites len bytes of code at addr.
-inline void WriteCode(DynLibUtils::CMemory addr, const void* pBytes, std::size_t len)
+inline bool WriteCode(DynLibUtils::CMemory addr, const void* pBytes, std::size_t len)
 {
+    using namespace KHook::Memory;
+    void* target = addr.GetPtr();
+    if (!target || !pBytes || !len || !SetAccess(target, len, READ | WRITE | EXECUTE))
+        return false;
+    std::memcpy(target, pBytes, len);
 #ifdef _WIN32
-    // VirtualProtect hands the previous flags back, so DynLibUtils' RAII
-    // helper restores the page exactly as it was.
-    DynLibUtils::VirtualUnprotector unprotect(addr.GetPtr(), len);
-    std::memcpy(addr.GetPtr(), pBytes, len);
-#else
-    // Linux has no mprotect() query, and VirtualUnprotector assumes the page
-    // was PROT_READ -- fine for a vtable, but it would strip the execute bit
-    // off .text. Code goes through its own RWX -> RX window instead.
-    const auto pageSize = static_cast<std::uintptr_t>(sysconf(_SC_PAGESIZE));
-    const std::uintptr_t pageStart = addr.GetAddr() & ~(pageSize - 1);
-    const std::uintptr_t pageEnd = (addr.GetAddr() + len + pageSize - 1) & ~(pageSize - 1);
-    void* pPage = reinterpret_cast<void*>(pageStart);
-
-    mprotect(pPage, pageEnd - pageStart, PROT_READ | PROT_WRITE | PROT_EXEC);
-    std::memcpy(addr.GetPtr(), pBytes, len);
-    mprotect(pPage, pageEnd - pageStart, PROT_READ | PROT_EXEC);
+    FlushInstructionCache(GetCurrentProcess(), target, len);
 #endif
+    SetAccess(target, len, READ | EXECUTE);
+    return true;
 }
 
-// KHook's Virtual::AddGlobal / RemoveGlobal want an object to read the vtable
-// off of, and only ever look at its first pointer. DynLibUtils::VirtualTable
-// is exactly that -- one pointer, the vtable -- so it doubles as the stand-in
-// when there is no real instance to hand over (engine classes resolved by
-// RTTI name): the hook then covers every object sharing that vtable.
 template<typename T>
 inline T* AsHookTarget(DynLibUtils::VirtualTable& vtable)
 {

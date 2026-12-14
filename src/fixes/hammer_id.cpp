@@ -48,7 +48,12 @@ bool CHammerIdFix::Load(const FixModules& modules, char* error, size_t maxlen)
     }
 
     m_uOriginalByte = *m_pJnz.RCast<const uint8_t*>();
-    WriteCode(m_pJnz, &OPCODE_JMP_REL8, sizeof(OPCODE_JMP_REL8));
+    if (m_uOriginalByte != 0x75 || !WriteCode(m_pJnz, &OPCODE_JMP_REL8, sizeof(OPCODE_JMP_REL8)))
+    {
+        std::snprintf(error, maxlen, "could not install Hammer ID patch");
+        m_pJnz = CMemory();
+        return false;
+    }
 
     Log("patched SetSchemaHammerUniqueId at %p (jnz -> jmp)", m_pJnz.GetPtr());
     return true;
@@ -59,6 +64,8 @@ void CHammerIdFix::Unload()
     if (!m_pJnz)
         return;
 
-    WriteCode(m_pJnz, &m_uOriginalByte, sizeof(m_uOriginalByte));
+    if (*m_pJnz.RCast<const uint8_t*>() == OPCODE_JMP_REL8
+        && !WriteCode(m_pJnz, &m_uOriginalByte, sizeof(m_uOriginalByte)))
+        Log("could not restore the Hammer ID patch");
     m_pJnz = CMemory();
 }

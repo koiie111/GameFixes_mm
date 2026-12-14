@@ -34,7 +34,8 @@
 
 #include <tier0/convar.h>
 
-#include <memory>
+#include <optional>
+#include <cstdint>
 
 struct Timer;
 
@@ -47,6 +48,7 @@ public:
     bool Load(const FixModules& modules, char* error, size_t maxlen) override;
     void Unload() override;
 
+    bool NeedsStartupServer() const override { return true; }
     void OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName) override;
 
 private:
@@ -56,7 +58,6 @@ private:
     // Seconds between empty-server checks ("reload_interval").
     float m_flReloadInterval = 1800.0f;
 
-    std::unique_ptr<CConVarRef<float>> m_timelimit;
     Timer* m_pReloadTimer = nullptr;
 
     // Map name and universal time from the last StartupServer.
@@ -64,5 +65,6 @@ private:
     double m_dMapStartTime = 0.0;
 
     // Remaining mp_timelimit (minutes) to restore after a reload; < 0 = none.
-    float m_flPendingTimelimit = -1.0f;
+    std::optional<float> m_pendingTimelimit;
+    uint64_t m_mapGeneration = 0;
 };

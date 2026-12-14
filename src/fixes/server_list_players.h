@@ -30,6 +30,8 @@
 #pragma once
 
 #include "fix.h"
+#include <cstdint>
+#include <unordered_set>
 #include "plugin.h"
 
 #include <steam/steam_gameserver.h>
@@ -54,7 +56,12 @@ public: // Hooks
     KHook::Virtual<ISource2Server, void>* m_hSteamAPIActivated = nullptr;
     KHook::Virtual<ISource2Server, void>* m_hSteamAPIDeactivated = nullptr;
 
+    bool HidePlayer(uint64_t steamId64);
+    bool ShowPlayer(uint64_t steamId64);
+
 private:
+    std::unordered_set<uint64_t> m_configHidden;
+    std::unordered_set<uint64_t> m_runtimeHidden;
     void UpdatePlayers();
 
     // Seconds between pushes ("update_interval").

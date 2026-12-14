@@ -22,6 +22,8 @@ list(APPEND SOURCE_FILES
     src/fixes/fix.cpp
     src/fixes/abstract_entity.cpp
     src/fixes/beam_crash.cpp
+    src/fixes/block_peerlist.cpp
+    src/fixes/cstv_bot_quota.cpp
     src/fixes/demo_record.cpp
     src/fixes/hammer_id.cpp
     src/fixes/input_activator_crash.cpp

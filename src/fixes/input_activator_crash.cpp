@@ -67,7 +67,12 @@ KHook::Return<bool> CInputActivatorCrashFix::CEntityIdentity_AcceptInput(CEntity
     GF_VPROF("GameFixes::input_activator_crash::AcceptInput");
 
     // If null activator (player disconnected & pawn removed), block the real TestActivator function from executing and crashing the server
-    if (!V_strnicmp(pThis->GetClassname(), "filter_", 7) && !V_strcasecmp(pInputName->String(), "TestActivator") && !pActivator)
+    if (pActivator || !pThis || !pInputName)
+        return { KHook::Action::Ignore, true };
+
+    const char* classname = pThis->GetClassname();
+    const char* input = pInputName->String();
+    if (classname && input && !V_strnicmp(classname, "filter_", 7) && !V_strcasecmp(input, "TestActivator"))
         return { KHook::Action::Supersede, true };
 
     return { KHook::Action::Ignore };

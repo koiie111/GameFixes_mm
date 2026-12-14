@@ -79,10 +79,10 @@ void CWaterJumpFix::Unload()
 
 void CWaterJumpFix::OnStartupServer(const GameSessionConfiguration_t& config, const char* pszMapName)
 {
-    std::memset(m_bSkipNextCategorize, 0, sizeof(m_bSkipNextCategorize));
+    m_skipNext.fill({});
 }
 
-int CWaterJumpFix::GetSlot(CCSPlayer_MovementServices* pServices)
+int CWaterJumpFix::GetSlot(CCSPlayer_MovementServices* pServices, CEntityHandle& pawn)
 {
     CBasePlayerPawn* pPawn = pServices ? pServices->GetPawn() : nullptr;
     CBasePlayerController* pController = pPawn ? pPawn->GetController() : nullptr;
@@ -90,17 +90,19 @@ int CWaterJumpFix::GetSlot(CCSPlayer_MovementServices* pServices)
         return -1;
 
     // Controllers sit at entity index 1..64, one per slot.
+    pawn = pPawn->GetRefEHandle();
     const int nSlot = pController->GetEntityIndex().Get() - 1;
-    return (nSlot >= 0 && nSlot < 64) ? nSlot : -1;
+    return (nSlot >= 0 && nSlot < ABSOLUTE_PLAYER_LIMIT) ? nSlot : -1;
 }
 
 KHook::Return<void> CWaterJumpFix::CCSPlayer_MovementServices_WaterMove(CCSPlayer_MovementServices* pThis, CMoveData* pMove)
 {
     GF_VPROF("GameFixes::water_jump::WaterMove");
 
-    const int nSlot = GetSlot(pThis);
+    CEntityHandle pawn;
+    const int nSlot = GetSlot(pThis, pawn);
     if (nSlot >= 0)
-        m_bSkipNextCategorize[nSlot] = true;
+        m_skipNext[nSlot] = pawn;
 
     return { KHook::Action::Ignore };
 }
@@ -109,10 +111,11 @@ KHook::Return<void> CWaterJumpFix::CCSPlayer_MovementServices_CategorizePosition
 {
     GF_VPROF("GameFixes::water_jump::CategorizePosition");
 
-    const int nSlot = GetSlot(pThis);
-    if (nSlot < 0 || !m_bSkipNextCategorize[nSlot])
+    CEntityHandle pawn;
+    const int nSlot = GetSlot(pThis, pawn);
+    if (nSlot < 0 || !pawn.IsValid() || m_skipNext[nSlot] != pawn)
         return { KHook::Action::Ignore };
 
-    m_bSkipNextCategorize[nSlot] = false;
+    m_skipNext[nSlot] = {};
     return { KHook::Action::Supersede };
 }

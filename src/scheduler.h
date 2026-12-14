@@ -37,7 +37,6 @@ struct Timer
     std::function<void()> Callback;
     int Flags;
     bool KillMe = false;
-    bool InExec = false;
 
     Timer(float interval, double execTime, std::function<void()> cb, int flags)
         : Interval(interval), ExecTime(execTime), Callback(std::move(cb)), Flags(flags)
@@ -51,6 +50,7 @@ namespace scheduler
 {
     void Init();
     void Shutdown();
+    bool HasTimers();
     void Tick(bool simulating = true);
     void RemoveMapChangeTimers();
 
